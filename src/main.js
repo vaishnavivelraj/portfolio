@@ -32,7 +32,7 @@ const openFilm = i => { const f = films[i]; bv.src = `./media/${f.f}.mp4`; $('#b
 box.addEventListener('close', () => { bv.pause(); lenis?.start(); });
 box.addEventListener('click', e => { if (e.target === box) box.close(); });
 $('#bx').onclick = () => box.close(); $('#fw').onclick = () => openFilm(film);
-$$('.film').forEach((el, i) => el.addEventListener('click', () => openFilm(i)));
+let dragged = false; $$('.film').forEach((el, i) => el.addEventListener('click', () => { if (!dragged) openFilm(i); }));
 let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 2400); };
 $('#mail').onclick = async () => { const m = 'vaishnavivelraj01@gmail.com'; try { await navigator.clipboard.writeText(m); toast('Email copied'); } catch { toast(m); } };
 const clk = new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit', second: '2-digit' }), tickClock = () => { $('#clock').textContent = clk.format(new Date()); };
@@ -112,12 +112,13 @@ function motionSite() {
   });
 
   /* 3 the studio */
-  const fs = $$('.film'); let shown = -1;
+  const fs = $$('.film'); let shown = -1, workCur = 0;
   const label = i => { if (i === shown) return; shown = film = i; const f = films[i]; $('#fi').textContent = two(i + 1); gsap.killTweensOf('.cap>div'); gsap.fromTo('.cap>div', { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: .5 }); $('#fk').textContent = f.kind; $('#ft').textContent = f.t; $('#fd').textContent = f.d; };
-  let workOn = false;
+  let workOn = false, goal = -1, goalT; const pull = { v: 0 }, last = films.length - 1;
   scene('work', (p, r) => {
-    const u = clamp(p / .97) * (films.length - .55) - .0, i = Math.min(films.length - 1, Math.floor(u)), cur = Math.min(films.length - 1, i + io(seg(u - i, .42, 1)));
-    label(Math.round(cur));
+    const u = clamp(p / .97) * (films.length - .55) - .0, i = Math.min(films.length - 1, Math.floor(u)), base = Math.min(last, i + io(seg(u - i, .42, 1))), cur = clamp(base + pull.v, -.25, last + .25);
+    workCur = base; $('#fp').disabled = Math.round(cur) <= 0; $('#fx').disabled = Math.round(cur) >= last;
+    label(clamp(Math.round(cur), 0, last));
     fs.forEach((e, j) => {
       const d = j - cur, a = Math.abs(d), v = a < 1.25; e.style.visibility = v ? 'visible' : 'hidden'; e.style.pointerEvents = a < .3 ? 'auto' : 'none'; e.style.cursor = 'pointer';
       const vid = e.firstElementChild, play = v && a < .95 && workOn;
@@ -129,6 +130,33 @@ function motionSite() {
   gsap.ticker.add(() => { if (!workOn || gsap.ticker.frame % 2) return; fs.forEach(e => { if (!e._on) return; const v = e.children[0]; if (v.readyState > 1) e.children[1].getContext('2d').drawImage(v, 0, 0, 320, 200); }); });
   fs.forEach((e, i) => { const im = new Image(); im.onload = () => e.children[1].getContext('2d').drawImage(im, 0, 0, 320, 200); live('work', v => { if (v && !im.src) im.src = `./media/${films[i].f}.webp`; }, 'top 180%'); });
   live('work', v => { workOn = v; S.work.go(); });
+
+  // swipe, drag, sideways trackpad, arrow keys and buttons: right to left is the next film
+  const step = n => {
+    const t = clamp((goal < 0 ? Math.round(workCur) : goal) + n, 0, last); goal = t; clearTimeout(goalT); goalT = setTimeout(() => { goal = -1; }, 1100);
+    gsap.to(pull, { v: 0, duration: .9, ease: 'power2.out', overwrite: true, onUpdate: S.work.go });
+    lenis.scrollTo(Math.round(topOf(S.work.el) + (t + .2) / (films.length - .55) * .97 * S.work.len * vh), { duration: .9, force: true });
+  };
+  const deck = $('#work .sink'); let d0 = null;
+  deck.addEventListener('pointerdown', e => { dragged = false; if (e.button || e.target.closest('button')) return; d0 = { x: e.clientX, y: e.clientY, t: performance.now(), id: e.pointerId }; });
+  deck.addEventListener('pointermove', e => {
+    if (!d0 || e.pointerId !== d0.id) return; const dx = e.clientX - d0.x;
+    if (!dragged) { if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(e.clientY - d0.y)) return; dragged = true; deck.setPointerCapture(e.pointerId); deck.classList.add('drag'); gsap.killTweensOf(pull); }
+    pull.v = clamp(-dx / (fs[0].offsetWidth * 1.08), -1, 1); S.work.go();
+  });
+  const drop = e => {
+    if (!d0 || e.pointerId !== d0.id) return; const dx = e.clientX - d0.x, fast = Math.abs(dx) / (performance.now() - d0.t) > .45; d0 = null; deck.classList.remove('drag'); if (!dragged) return;
+    const n = e.type === 'pointerup' && (Math.abs(dx) > fs[0].offsetWidth * .18 || (fast && Math.abs(dx) > 24)) ? (dx < 0 ? 1 : -1) : 0;
+    setTimeout(step, e.pointerType === 'touch' ? 40 : 0, n); // Lenis stops any running scroll on touchend, so start after it
+  };
+  deck.addEventListener('pointerup', drop); deck.addEventListener('pointercancel', drop);
+  let wx = 0, wt = 0, wl = 0;
+  deck.addEventListener('wheel', e => {
+    if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return; e.preventDefault(); e.stopPropagation();
+    const n = performance.now(); if (n - wl > 160) wx = 0; wl = n; if (n < wt) return; wx += e.deltaX; if (Math.abs(wx) > 50) { step(Math.sign(wx)); wx = 0; wt = n + 750; }
+  }, { passive: false });
+  $('#fp').onclick = () => step(-1); $('#fx').onclick = () => step(1);
+  addEventListener('keydown', e => { if (box.open || !/^Arrow(Left|Right)$/.test(e.key) || Math.abs(S.work.el.getBoundingClientRect().top + S.work.len * vh / 2) > S.work.len * vh / 2 + 40) return; e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); });
 
   /* 4 core projects */
   const cs = $$('.core').map(e => ({ e, beats: $$('.beats li', e), dots: $$('.dots i', e), at: $$('[data-at]', e).map(x => [x, +x.dataset.at, +(x.dataset.to || 99)]), m: $('.m', e), win: $('.win', e), txt: e.firstElementChild })), tabs = $$('#tabs button');
